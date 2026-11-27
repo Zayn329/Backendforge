@@ -56,7 +56,7 @@ export const CURRICULUM_BLOCKS_9_TO_16: CurriculumBlock[] = [
         'block-9',
         4,
         'Transactional Messaging',
-        'FPT',
+        'FPT + Recipe',
         [
           'Dual-write problem',
           'Database transaction vs message publishing',
@@ -99,7 +99,7 @@ export const CURRICULUM_BLOCKS_9_TO_16: CurriculumBlock[] = [
         'Cache hits and misses',
         'Cache locality',
       ]),
-      createSubBlock('10.2', 'block-10', 2, 'Caching Strategies', 'FPT', [
+      createSubBlock('10.2', 'block-10', 2, 'Caching Strategies', 'FPT + Recipe', [
         'Cache-aside',
         'Read-through',
         'Write-through',
@@ -133,7 +133,7 @@ export const CURRICULUM_BLOCKS_9_TO_16: CurriculumBlock[] = [
           'Lua scripting',
         ]
       ),
-      createSubBlock('10.4', 'block-10', 4, 'Distributed Caching', 'FPT', [
+      createSubBlock('10.4', 'block-10', 4, 'Distributed Caching', 'FPT + Recipe', [
         'Multiple backend instances',
         'Shared cache',
         'Cache consistency',
@@ -280,7 +280,7 @@ export const CURRICULUM_BLOCKS_9_TO_16: CurriculumBlock[] = [
         'Sampling',
         'OpenTelemetry',
       ]),
-      createSubBlock('12.5', 'block-12', 5, 'Reliability', 'FPT', [
+      createSubBlock('12.5', 'block-12', 5, 'Reliability', 'FPT + Recipe', [
         'Timeouts',
         'Retry strategies',
         'Circuit breakers',

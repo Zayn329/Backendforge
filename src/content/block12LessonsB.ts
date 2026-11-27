@@ -348,7 +348,51 @@ export const LESSON_12_5: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Bound every outbound call with strict timeouts, retry only safe idempotent failures with jittered backoff, and use Circuit Breakers to fail fast when a dependency is visibly down.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '12.5.1-ex-1',
+            title: 'Timeout + simple jittered retry + Circuit Breaker guard',
+            language: 'typescript',
+            code: `let failures = 0;
+let openUntil = 0;
+
+export async function callPartnerApi(url: string): Promise<Response> {
+  // 1. Circuit breaker: fail fast when partner is known to be down
+  if (Date.now() < openUntil) {
+    throw new Error("Circuit open — skipping partner call");
+  }
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      // 2. Always set an explicit timeout on outbound calls
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) {
+        failures = 0; // Reset on success
+        return res;
+      }
+      if (res.status < 500) return res; // Do not retry 4xx client errors
+    } catch (err) {
+      if (attempt === 2) {
+        failures += 1;
+        if (failures >= 5) openUntil = Date.now() + 30_000; // Trip open for 30s
+        throw err;
+      }
+    }
+    // 3. Random jitter prevents all callers retrying at the exact same ms
+    await new Promise((r) => setTimeout(r, 100 + Math.floor(Math.random() * 150)));
+  }
+  throw new Error("Partner request failed");
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`Date.now() < openUntil`**: Returns immediately instead of hanging for 2 seconds while the partner service is down.',
+            '- **`AbortSignal.timeout(2000)`**: Cuts hung network calls cleanly after 2 seconds.',
+            '- **`if (res.status < 500) return res`**: Never wastes retries on permanent `400`/`404` responses.',
+            '- **`Math.random() * 150`**: Adds jitter so retrying servers don’t slam the partner in one synchronized wave.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-12.5.4',
@@ -368,7 +412,46 @@ export const LESSON_12_5: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Isolate failures with Bulkheads, propagate Backpressure instead of unbounded buffering, Shed excess overload early (`503`) to save core throughput, and Degrade non-critical features gracefully to fallbacks.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '12.5.4-ex-1',
+            title: 'Simple concurrency bulkhead with fallback + 503 load shedding',
+            language: 'typescript',
+            code: `import type { Request, Response, NextFunction } from "express";
+
+let activeRecsCalls = 0;
+const MAX_RECS_CALLS = 10;
+
+// 1. Bulkhead + Graceful Degradation
+export async function getRecommendationsSafe(userId: string): Promise<string[]> {
+  if (activeRecsCalls >= MAX_RECS_CALLS) {
+    return ["popular-item-1", "popular-item-2"]; // Degrade cleanly instead of overloading
+  }
+  activeRecsCalls += 1;
+  try {
+    return await fetchRecommendations(userId);
+  } finally {
+    activeRecsCalls -= 1;
+  }
+}
+
+// 2. Load Shedding middleware when server is saturated
+export function shedOverload(_req: Request, res: Response, next: NextFunction) {
+  if (isEventLoopOverloaded()) {
+    res.setHeader("Retry-After", "5");
+    res.status(503).json({ error: "Server busy — please retry in 5s" });
+    return;
+  }
+  next();
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`activeRecsCalls >= MAX_RECS_CALLS`**: Caps recommendations concurrency (Bulkhead) and returns safe default picks (Graceful Degradation) so slow recommendations never take down checkout.',
+            '- **`res.status(503)` + `Retry-After`**: Sheds excess traffic early under overload so active requests stay fast.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-12.5.8',
@@ -386,7 +469,42 @@ export const LESSON_12_5: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Combine liveness/readiness probes with clean SIGTERM draining so autoscaling, pod failures, and rolling deploys happen with zero dropped user requests.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '12.5.8-ex-1',
+            title: 'Health/readiness endpoints and SIGTERM graceful drain',
+            language: 'typescript',
+            code: `let isShuttingDown = false;
+
+app.get("/healthz", (_req, res) => {
+  res.status(200).json({ status: "alive" });
+});
+
+app.get("/readyz", async (_req, res) => {
+  if (isShuttingDown) {
+    res.status(503).json({ status: "draining" });
+    return;
+  }
+  await dbPool.query("SELECT 1");
+  res.status(200).json({ status: "ready" });
+});
+
+process.on("SIGTERM", () => {
+  isShuttingDown = true; // Stop receiving new traffic first
+  server.close(async () => {
+    await dbPool.end();  // Close DB only after active requests finish
+    process.exit(0);
+  });
+});`,
+          },
+          lineByLineMarkdown: [
+            '- **`/healthz`**: Stays lightweight to prove the process is running and not deadlocked.',
+            '- **`/readyz`**: Returns `503` as soon as shutdown starts (or if DB fails) so load balancers stop sending new requests.',
+            '- **`server.close(...)`**: Lets in-flight HTTP responses finish cleanly before shutting down database connections.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

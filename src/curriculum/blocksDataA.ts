@@ -225,7 +225,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
         'block-3',
         2,
         'Request Processing Pipeline',
-        'FPT',
+        'FPT + Recipe',
         [
           'What is routing?',
           'How URLs are matched to handlers',
@@ -239,7 +239,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
           'Request cancellation and timeouts',
         ]
       ),
-      createSubBlock('3.3', 'block-3', 3, 'REST API Design', 'FPT', [
+      createSubBlock('3.3', 'block-3', 3, 'REST API Design', 'FPT + Recipe', [
         'What is a resource?',
         'Resource-oriented URL design',
         'HTTP method semantics',
@@ -277,7 +277,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
         'Relational vs non-relational databases',
         'Why relational databases are useful',
       ]),
-      createSubBlock('4.2', 'block-4', 2, 'Relational Data Modeling', 'FPT', [
+      createSubBlock('4.2', 'block-4', 2, 'Relational Data Modeling', 'FPT + Recipe', [
         'Tables, rows and columns',
         'Attributes and data types',
         'Primary keys',
@@ -350,7 +350,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
         'block-5',
         3,
         'Database Concurrency Control',
-        'FPT',
+        'FPT + Recipe',
         [
           'Why locking is required',
           'Shared and exclusive locks',
@@ -373,7 +373,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
         'Write-Ahead Logging',
         'Crash recovery fundamentals',
       ]),
-      createSubBlock('5.5', 'block-5', 5, 'Indexing Mechanics', 'FPT', [
+      createSubBlock('5.5', 'block-5', 5, 'Indexing Mechanics', 'FPT + Recipe', [
         'Why searching every row becomes expensive',
         'Search complexity intuition',
         'B-tree structure',
@@ -453,7 +453,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
           'OpenID Connect',
         ]
       ),
-      createSubBlock('6.3', 'block-6', 3, 'Authorization Mechanics', 'FPT', [
+      createSubBlock('6.3', 'block-6', 3, 'Authorization Mechanics', 'FPT + Recipe', [
         'Identity vs permissions',
         'Role-Based Access Control',
         'Attribute-Based Access Control',
@@ -464,7 +464,7 @@ export const CURRICULUM_BLOCKS_0_TO_8: CurriculumBlock[] = [
         'Policy enforcement',
         'IDOR prevention',
       ]),
-      createSubBlock('6.4', 'block-6', 4, 'Application Security', 'FPT', [
+      createSubBlock('6.4', 'block-6', 4, 'Application Security', 'FPT + Recipe', [
         'SQL injection',
         'Parameterized queries',
         'Cross-site scripting',

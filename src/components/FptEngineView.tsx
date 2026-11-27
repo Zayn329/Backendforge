@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Compass,
   Eye,
   HelpCircle,
@@ -100,6 +102,20 @@ export function FptEngineView({ block, subBlock, lesson }: FptEngineViewProps) {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [expandedCodeByTopic, setExpandedCodeByTopic] = useState<
+    Record<string, boolean>
+  >({});
+
+  useEffect(() => {
+    setExpandedCodeByTopic({});
+  }, [subBlock.id]);
+
+  const toggleTopicCode = (topicSectionId: string) => {
+    setExpandedCodeByTopic((prev) => ({
+      ...prev,
+      [topicSectionId]: !(prev[topicSectionId] ?? false),
+    }));
+  };
 
   const subRecord = state.progress.subBlocks[subBlock.id];
   const session = subRecord?.fptSession;
@@ -440,32 +456,78 @@ export function FptEngineView({ block, subBlock, lesson }: FptEngineViewProps) {
                   <MarkdownView content={topicSec.conceptAndMechanismMarkdown} />
                 </div>
 
-                {/* 7-8: Annotated Code Examples & Walkthroughs */}
-                {topicSec.codeExamples.length > 0 ? (
-                  <div className="pt-5 border-t border-slate-200 dark:border-slate-800/80 space-y-4">
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Putting It Into Code
-                    </h4>
-                    {topicSec.codeExamples.map((ex) => (
-                      <div key={ex.snippet.id} className="space-y-3">
-                        <CodeBlock
-                          code={ex.snippet.code}
-                          title={ex.snippet.title}
-                          language={ex.snippet.language}
-                        />
-                        <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1119] space-y-2">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            Why This Works
-                          </div>
-                          <MarkdownView
-                            content={ex.lineByLineMarkdown}
-                            className="text-sm"
-                          />
+                {/* 7-8: Annotated Code Examples & Walkthroughs (Collapsed by default per topic) */}
+                {topicSec.codeExamples.length > 0
+                  ? (() => {
+                      const isCodeExpanded = Boolean(
+                        expandedCodeByTopic[topicSec.id]
+                      );
+                      const countLabel =
+                        topicSec.codeExamples.length > 1
+                          ? ` (${topicSec.codeExamples.length})`
+                          : '';
+                      const panelId = `fpt-topic-code-${topicSec.id}`;
+
+                      return (
+                        <div className="pt-5 border-t border-slate-200 dark:border-slate-800/80 space-y-4">
+                          <button
+                            type="button"
+                            onClick={() => toggleTopicCode(topicSec.id)}
+                            aria-expanded={isCodeExpanded}
+                            aria-controls={panelId}
+                            className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-[#161C26] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E2634] transition-colors cursor-pointer"
+                          >
+                            <Code2
+                              className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {isCodeExpanded
+                                ? `Hide Syntax & Code${countLabel}`
+                                : `Show Syntax & Code${countLabel}`}
+                            </span>
+                            {isCodeExpanded ? (
+                              <ChevronDown
+                                className="w-4 h-4 text-slate-400 shrink-0"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="w-4 h-4 text-slate-400 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+
+                          {isCodeExpanded ? (
+                            <div id={panelId} className="space-y-4">
+                              {topicSec.codeExamples.map((ex) => (
+                                <div
+                                  key={ex.snippet.id}
+                                  className="space-y-3"
+                                >
+                                  <CodeBlock
+                                    code={ex.snippet.code}
+                                    title={ex.snippet.title}
+                                    language={ex.snippet.language}
+                                  />
+                                  <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1119] space-y-2">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                      Why This Works
+                                    </div>
+                                    <MarkdownView
+                                      content={ex.lineByLineMarkdown}
+                                      className="text-sm"
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
+                      );
+                    })()
+                  : null}
 
                 {/* 9: Practical Backend Applications */}
                 {topicSec.backendApplicationsMarkdown ? (

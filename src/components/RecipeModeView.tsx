@@ -88,11 +88,24 @@ export function RecipeModeView({ subBlock, recipe }: RecipeModeViewProps) {
               </h3>
               <MarkdownView content={step.detailMarkdown} />
               {step.code ? (
-                <CodeBlock
-                  code={step.code.code}
-                  title={step.code.title}
-                  language={step.code.language}
-                />
+                <div className="space-y-2.5">
+                  <CodeBlock
+                    code={step.code.code}
+                    title={step.code.title}
+                    language={step.code.language}
+                  />
+                  {step.code.explanation ? (
+                    <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1119] space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Line-by-Line Explanation
+                      </div>
+                      <MarkdownView
+                        content={step.code.explanation}
+                        className="text-xs sm:text-sm"
+                      />
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </li>
           ))}
@@ -108,16 +121,22 @@ export function RecipeModeView({ subBlock, recipe }: RecipeModeViewProps) {
           />
           <div className="p-5 space-y-5">
             {recipe.workingExamples.map((ex) => (
-              <div key={ex.id} className="space-y-2">
+              <div key={ex.id} className="space-y-3">
                 <CodeBlock
                   code={ex.code}
                   title={ex.title}
                   language={ex.language}
                 />
                 {ex.explanation ? (
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    {ex.explanation}
-                  </p>
+                  <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1119] space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      How This Code Works
+                    </div>
+                    <MarkdownView
+                      content={ex.explanation}
+                      className="text-xs sm:text-sm"
+                    />
+                  </div>
                 ) : null}
               </div>
             ))}

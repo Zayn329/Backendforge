@@ -193,7 +193,8 @@ export function deriveDeterministicStatus(params: {
   const recipeDone =
     !requiresRecipe ||
     !hasRecipeExercise ||
-    record.completedModes.includes('recipe');
+    record.completedModes.includes('recipe') ||
+    record.legacyRecipePreserved === true;
   const syntaxDone =
     !requiresSyntax ||
     !hasSyntaxExercise ||
@@ -366,7 +367,10 @@ export function computeSubBlockCompletionDetail(params: {
 
   if (requiresRecipe) {
     totalItems += 1;
-    if (record?.completedModes.includes('recipe')) {
+    if (
+      record?.completedModes.includes('recipe') ||
+      record?.legacyRecipePreserved === true
+    ) {
       completedItems += 1;
     }
   }

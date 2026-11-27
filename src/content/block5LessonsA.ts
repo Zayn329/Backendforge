@@ -426,7 +426,30 @@ export const LESSON_5_3: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Shared locks allow concurrent readers while exclusive locks serialize writes; row-level locks maximize concurrency compared to coarse table-level locks.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.3.1-ex-1',
+            title: 'Row-level shared vs exclusive locking with bounded lock_timeout',
+            language: 'sql',
+            code: `BEGIN;
+  -- Fail fast after 2s instead of piling up queries behind a stuck lock
+  SET LOCAL lock_timeout = '2s';
+
+  -- Row-level shared lock (allows other readers; blocks writers on order 42)
+  SELECT total_cents FROM orders WHERE id = 42 FOR SHARE;
+
+  -- Row-level exclusive lock (only row 42 is locked; row 43 remains free!)
+  SELECT stock FROM inventory WHERE product_id = 42 FOR UPDATE;
+  UPDATE inventory SET stock = stock - 1 WHERE product_id = 42;
+COMMIT;`,
+          },
+          lineByLineMarkdown: [
+            '- **`SET LOCAL lock_timeout = \'2s\'`**: Scopes wait timeout to the current transaction so lock pile-ups fail cleanly instead of exhausting your connection pool.',
+            '- **`FOR SHARE` / `FOR UPDATE`**: Takes fine-grained **row-level** locks rather than stalling the whole table.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-5.3.4',
@@ -502,7 +525,27 @@ WHERE id = 10 AND version = 4;
       ].join('\n\n'),
       centralIdeaSummary:
         'MVCC keeps multiple row versions with transaction visibility metadata so readers view consistent snapshots without blocking writers and writers never block readers.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.3.6-ex-1',
+            title: 'Inspecting PostgreSQL MVCC tuple metadata and consistent snapshot reads',
+            language: 'sql',
+            code: `-- Session A: Freeze one transaction snapshot for consistent multi-query reporting
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+  -- Postgres exposes hidden MVCC columns xmin (creating tx) and xmax (deleting/updating tx)
+  SELECT xmin, xmax, id, price_cents FROM products WHERE id = 9;
+  -- Even if Session B COMMITs an UPDATE price_cents = 6000 right now,
+  -- Session A's second SELECT in this snapshot still sees the consistent prior version!
+  SELECT sum(price_cents) FROM products;
+COMMIT;`,
+          },
+          lineByLineMarkdown: [
+            '- **`xmin` / `xmax`**: Hidden system columns recording which transaction created or superseded each row version.',
+            '- **`REPEATABLE READ`**: Pins one snapshot across every query inside the transaction without blocking concurrent writers.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-5.3.9',
@@ -530,7 +573,42 @@ WHERE id = 10 AND version = 4;
       ].join('\n\n'),
       centralIdeaSummary:
         'Isolation levels trade performance/retry simplicity for stronger anomaly protection (Read Committed → Repeatable Read → Serializable), and stronger MVCC levels surface conflicts as serialization failures that backends must retry.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.3.9-ex-1',
+            title: 'Retrying PostgreSQL serialization failures (40001) cleanly',
+            language: 'typescript',
+            code: `export async function runSerializableTx<T>(
+  pool: PgPool,
+  work: (client: PgClient) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK");
+      const code = (err as { code?: string }).code;
+      const canRetry = (code === "40001" || code === "40P01") && attempt < 3;
+      if (!canRetry) throw err;
+    } finally {
+      client.release();
+    }
+  }
+  throw new Error("Transaction failed after retries");
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`BEGIN ISOLATION LEVEL SERIALIZABLE`**: Protects multi-row business rules against Write Skew.',
+            '- **`ROLLBACK` on catch**: Always resets the failed transaction before trying again.',
+            '- **`code === "40001" || code === "40P01"`**: Retries only serialization conflicts or deadlocks—real bugs like constraint errors still throw right away.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

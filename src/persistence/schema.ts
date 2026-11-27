@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const CURRENT_SCHEMA_VERSION = 3 as const;
+export const CURRENT_SCHEMA_VERSION = 4 as const;
 
 export const learningMethodologySchema = z.enum(['fpt', 'recipe', 'syntax']);
 
@@ -59,6 +59,7 @@ export const subBlockProgressRecordSchema = z.object({
   skippedAt: z.string().optional(),
   fptSession: fptSessionStateSchema.optional(),
   draftNotes: z.string().optional(),
+  legacyRecipePreserved: z.boolean().optional(),
 });
 
 export const structuredEvaluationResultSchema = z.object({

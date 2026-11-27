@@ -111,7 +111,37 @@ function canEditDocument(user: UserContext, doc: DocumentRecord): boolean {
       ].join('\n\n'),
       centralIdeaSummary:
         'Route checks cannot protect individual records; enforce resource-level ownership and hierarchical permission inheritance against actual stored records.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '6.3.4-ex-1',
+            title: 'Resource-level ownership + hierarchical folder inheritance check',
+            language: 'typescript',
+            code: `interface DocResource {
+  id: string;
+  ownerId: string;
+  folderId: string;
+}
+
+export async function canEditDocument(
+  actorId: string,
+  doc: DocResource,
+  getFolderRole: (userId: string, folderId: string) => Promise<"owner" | "editor" | "viewer" | null>
+): Promise<boolean> {
+  // 1. Direct ownership check passes immediately
+  if (doc.ownerId === actorId) return true;
+
+  // 2. Otherwise walk inherited parent folder capability
+  const folderRole = await getFolderRole(actorId, doc.folderId);
+  return folderRole === "owner" || folderRole === "editor";
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`doc.ownerId === actorId`**: Checks resource-level ownership against the stored owner column rather than trusting route role alone.',
+            '- **`getFolderRole(...)`**: Resolves inherited container permissions from the parent folder without duplicating permission rows onto every child document.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-6.3.7',
@@ -365,7 +395,44 @@ if (!target.startsWith(BASE_DIR + path.sep)) {
       ].join('\n\n'),
       centralIdeaSummary:
         'Prevent XSS by output-encoding untrusted text, prevent CSRF with SameSite cookies and CSRF tokens, and configure CORS strictly as an allow-list for legitimate browser origins.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '6.4.3-ex-1',
+            title: 'Strict CORS origin allow-list and CSRF token check',
+            language: 'typescript',
+            code: `const ALLOWED_ORIGINS = new Set(["https://app.example.com"]);
+
+export function strictCors(req: Request, res: Response, next: NextFunction) {
+  const origin = req.header("origin");
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+  }
+  if (req.method === "OPTIONS") {
+    res.status(204).end(); // Answer browser preflight check
+    return;
+  }
+  next();
+}
+
+export function requireCsrfToken(req: Request, res: Response, next: NextFunction) {
+  if (req.method === "GET") return next();
+  if (req.cookies?.csrf_token !== req.header("x-csrf-token")) {
+    res.status(403).json({ error: "Invalid CSRF token" });
+    return;
+  }
+  next();
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`ALLOWED_ORIGINS.has(origin)`**: Only lets your own trusted frontend origins read cross-origin responses.',
+            '- **`req.method === "OPTIONS"`**: Answers the browser’s preflight permission check cleanly with `204`.',
+            '- **`x-csrf-token` match**: Blocks hidden cross-site `<form>` attacks because evil sites cannot read or send your custom header.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-6.4.6',
@@ -387,7 +454,44 @@ if (!target.startsWith(BASE_DIR + path.sep)) {
       ].join('\n\n'),
       centralIdeaSummary:
         'Block SSRF by rejecting private/metadata IPs on resolved outbound fetches, avoid unsafe object deserializers, and pair entry Input Validation with interpreter-specific Output Encoding.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '6.4.6-ex-1',
+            title: 'SSRF protection: blocking internal/metadata IPs before fetching user URLs',
+            language: 'typescript',
+            code: `import dns from "node:dns/promises";
+import { z } from "zod";
+
+function isInternalIp(ip: string): boolean {
+  return (
+    ip.startsWith("127.") ||     // Localhost
+    ip.startsWith("10.") ||      // Private VPC
+    ip.startsWith("192.168.") || // Local network
+    ip.startsWith("169.254.") || // Cloud metadata secret endpoint
+    ip === "::1"
+  );
+}
+
+export async function safeFetchAvatar(rawUrl: string): Promise<Response> {
+  const url = new URL(rawUrl);
+  if (url.protocol !== "https:") throw new Error("Only HTTPS URLs allowed");
+
+  const { address } = await dns.lookup(url.hostname);
+  if (isInternalIp(address)) throw new Error("Internal network address blocked");
+
+  return fetch(url, { redirect: "error", signal: AbortSignal.timeout(3000) });
+}
+
+export const webhookSchema = z.object({ event: z.string(), amountCents: z.number().int().positive() });`,
+          },
+          lineByLineMarkdown: [
+            '- **`url.protocol !== "https:"`**: Rejects unsafe schemes like `file://` or plain `http://`.',
+            '- **`dns.lookup` + `isInternalIp`**: Resolves the domain to an IP first and blocks localhost, private VPCs, and cloud metadata (`169.254.x`)—note that production libraries also cover `172.16.0.0/12`.',
+            '- **`redirect: "error"`**: Prevents an attacker domain from redirecting (`302`) to an internal server.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

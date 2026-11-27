@@ -11,6 +11,44 @@ import {
 
 export const STORAGE_KEY = 'backend_forge_v1';
 
+export const UPGRADED_FPT_TO_RECIPE_SUBBLOCK_IDS = new Set([
+  '3.2',
+  '3.3',
+  '4.2',
+  '5.3',
+  '5.5',
+  '6.3',
+  '6.4',
+  '9.4',
+  '10.2',
+  '10.4',
+  '12.5',
+]);
+
+function applyLegacyRecipePreservation(
+  progress: PersistedAppState['progress']
+): PersistedAppState['progress'] {
+  let changed = false;
+  const nextSubBlocks = { ...progress.subBlocks };
+
+  for (const [subBlockId, record] of Object.entries(progress.subBlocks)) {
+    if (
+      UPGRADED_FPT_TO_RECIPE_SUBBLOCK_IDS.has(subBlockId) &&
+      (record.status === 'completed' || record.status === 'mastered') &&
+      !record.completedModes.includes('recipe') &&
+      !record.legacyRecipePreserved
+    ) {
+      nextSubBlocks[subBlockId] = {
+        ...record,
+        legacyRecipePreserved: true,
+      };
+      changed = true;
+    }
+  }
+
+  return changed ? { ...progress, subBlocks: nextSubBlocks } : progress;
+}
+
 export interface ImportResult {
   success: boolean;
   data?: {
@@ -83,13 +121,16 @@ export function loadAppState(): PersistedAppState {
         const migrated = migrateV1ToV2(parsedJson as Record<string, unknown>);
         return migrated ?? fallback;
       }
-      if (version === 2) {
-        const migratedV3 = persistedAppStateSchema.safeParse({
+      if (version === 2 || version === 3) {
+        const migratedV4 = persistedAppStateSchema.safeParse({
           ...(parsedJson as Record<string, unknown>),
           schemaVersion: CURRENT_SCHEMA_VERSION,
         });
-        if (migratedV3.success) {
-          return migratedV3.data;
+        if (migratedV4.success) {
+          return {
+            ...migratedV4.data,
+            progress: applyLegacyRecipePreservation(migratedV4.data.progress),
+          };
         }
       }
     }
@@ -178,15 +219,15 @@ export function importAppStateJson(rawText: string): ImportResult {
   }
 
   const version = (parsed as { schemaVersion?: unknown }).schemaVersion;
-  if (version !== CURRENT_SCHEMA_VERSION && version !== 2) {
+  if (version !== CURRENT_SCHEMA_VERSION && version !== 2 && version !== 3) {
     return {
       success: false,
-      error: `Incompatible backup schema version (${String(version ?? 'unknown')}). Expected version ${CURRENT_SCHEMA_VERSION} (or 2).`,
+      error: `Incompatible backup schema version (${String(version ?? 'unknown')}). Expected version ${CURRENT_SCHEMA_VERSION} (or 2 / 3).`,
     };
   }
 
   const normalizedPayload =
-    version === 2
+    version === 2 || version === 3
       ? {
           ...(parsed as Record<string, unknown>),
           schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -206,7 +247,10 @@ export function importAppStateJson(rawText: string): ImportResult {
   }
 
   // Verify every referenced curriculum subBlockId against authoritative syllabus
-  const { progress } = result.data;
+  const progress =
+    version === 2 || version === 3
+      ? applyLegacyRecipePreservation(result.data.progress)
+      : result.data.progress;
   if (progress.currentSubBlockId && !isValidSubBlockId(progress.currentSubBlockId)) {
     return {
       success: false,
@@ -235,7 +279,7 @@ export function importAppStateJson(rawText: string): ImportResult {
   return {
     success: true,
     data: {
-      progress: result.data.progress,
+      progress,
       preferences: result.data.preferences,
     },
   };

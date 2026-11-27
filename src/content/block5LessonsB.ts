@@ -206,7 +206,27 @@ export const LESSON_5_5: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Unindexed searches scan unordered heap pages in O(N) linear time; an index creates a compact sorted lookup structure reducing lookups to O(log N) logarithmic hops.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.5.1-ex-1',
+            title: 'Comparing Seq Scan vs Index Scan with EXPLAIN (ANALYZE, BUFFERS)',
+            language: 'sql',
+            code: `-- Before index: planner reads every 8 KB heap page linearly (Seq Scan)
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, status FROM orders WHERE tracking_code = 'TRK-88219';
+
+-- Add B-tree index & re-measure: Buffer hits drop from tens of thousands to ~4 pages!
+CREATE INDEX idx_orders_tracking_code ON orders (tracking_code);
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, status FROM orders WHERE tracking_code = 'TRK-88219';`,
+          },
+          lineByLineMarkdown: [
+            '- **`EXPLAIN (ANALYZE, BUFFERS)`**: Executes the query and reports both execution plan (`Seq Scan` vs `Index Scan`) and actual 8 KB buffer pages touched.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-5.5.3',
@@ -236,7 +256,28 @@ export const LESSON_5_5: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'B+ trees store routing keys in shallow high-fanout 8 KB branch pages and sorted row pointers in horizontally linked leaf pages, letting equality and range queries locate heap rows in ~3–4 hops.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.5.3-ex-1',
+            title: 'Range traversal on B+ tree leaves and non-blocking production creation',
+            language: 'sql',
+            code: `-- Create B+ tree index without locking out production writes on large tables
+CREATE INDEX CONCURRENTLY idx_orders_created_at ON orders (created_at);
+
+-- Walks root -> branch -> first matching leaf once, then scans linked leaves horizontally
+SELECT id, total_cents
+FROM orders
+WHERE created_at >= '2026-01-01T00:00:00Z'
+  AND created_at <  '2026-02-01T00:00:00Z'
+ORDER BY created_at ASC;`,
+          },
+          lineByLineMarkdown: [
+            '- **`CREATE INDEX CONCURRENTLY`**: Builds the B+ tree online without blocking concurrent `INSERT`/`UPDATE`/`DELETE` traffic in production.',
+            '- **Range + `ORDER BY`**: Linked B+ tree leaves satisfy both the range boundary and sorted ordering in one pass.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-5.5.6',
@@ -298,7 +339,29 @@ CREATE INDEX idx_orders_user_cover ON orders (user_id) INCLUDE (total_cents, sta
       ].join('\n\n'),
       centralIdeaSummary:
         'Indexes help most on high-selectivity filters that narrow down a tiny fraction of rows, and every extra index adds write amplification (`INSERT`/`UPDATE`/`DELETE` + WAL overhead).',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '5.5.10-ex-1',
+            title: 'Checking column selectivity & identifying unused write-amplifying indexes',
+            language: 'sql',
+            code: `-- Inspect distinct-value ratio (cardinality) before adding an index
+SELECT attname, n_distinct
+FROM pg_stats
+WHERE tablename = 'orders' AND attname IN ('email', 'status', 'is_gift');
+
+-- Spot unused indexes wasting write throughput and buffer cache RAM
+SELECT indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) AS size
+FROM pg_stat_user_indexes
+WHERE relname = 'orders'
+ORDER BY idx_scan ASC;`,
+          },
+          lineByLineMarkdown: [
+            '- **`pg_stats.n_distinct`**: Reveals low-cardinality booleans/enums that are poor standalone B-tree candidates.',
+            '- **`idx_scan = 0` in `pg_stat_user_indexes`**: Highlights dead indexes slowing down writes that can be safely dropped (`DROP INDEX CONCURRENTLY`).',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

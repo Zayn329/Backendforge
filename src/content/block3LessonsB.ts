@@ -56,7 +56,33 @@ export const LESSON_3_3: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'A resource is a domain noun exposed at a stable path (`/orders/:id`), while the HTTP method expresses the action performed on it.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.3.1-ex-1',
+            title: 'Resource-oriented Express routes using plural nouns and HTTP verbs',
+            language: 'typescript',
+            code: `import { Router } from "express";
+
+export const ordersRouter = Router();
+
+// Collection & member nouns — HTTP method carries the verb
+ordersRouter.get("/orders", listOrdersHandler);
+ordersRouter.post("/orders", createOrderHandler);
+ordersRouter.get("/orders/:orderId", getOrderHandler);
+ordersRouter.patch("/orders/:orderId", updateOrderHandler);
+ordersRouter.delete("/orders/:orderId", deleteOrderHandler);
+
+// Nested sub-resource representing items owned by one order
+ordersRouter.get("/orders/:orderId/items", listOrderItemsHandler);
+ordersRouter.post("/orders/:orderId/items", addOrderItemHandler);`,
+          },
+          lineByLineMarkdown: [
+            '- **Plural nouns (`/orders`, `/orders/:orderId/items`)**: Represent domain collections and sub-resources consistently without embedding verbs like `/getOrders` or `/createOrder` into URLs.',
+            '- **Verb separation**: Switching `GET`, `POST`, `PATCH`, and `DELETE` on the same resource path lets caches, proxies, and API gateways reason about safety and caching rules.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-3.3.3',
@@ -92,7 +118,42 @@ export const LESSON_3_3: FptLessonContent = {
         'When clients *must* safely retry `POST /payments` across flaky mobile networks, backends accept an `Idempotency-Key` header so repeated retries return the cached first result instead of charging twice.',
       centralIdeaSummary:
         'Choosing methods by semantics (`GET` safe; `PUT`/`DELETE` idempotent; `POST` non-idempotent) and honest status codes lets clients, caches, and retry logic behave safely.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.3.3-ex-1',
+            title: 'Using Idempotency-Key on POST and 204 on DELETE',
+            language: 'typescript',
+            code: `app.post("/payments", async (req, res) => {
+  const key = req.header("Idempotency-Key");
+  if (!key) {
+    res.status(400).json({ error: "Idempotency-Key header is required" });
+    return;
+  }
+
+  const previous = await savedResults.get(key);
+  if (previous) {
+    res.status(201).json(previous); // Network retry? Return the original result safely!
+    return;
+  }
+
+  const payment = await chargeCard(req.body);
+  await savedResults.set(key, payment);
+  res.status(201).location(\`/v1/payments/\${payment.id}\`).json(payment);
+});
+
+app.delete("/orders/:id", async (req, res) => {
+  const removed = await deleteOrder(req.params.id);
+  res.status(removed ? 204 : 404).end(); // 204 = deleted cleanly, empty body
+});`,
+          },
+          lineByLineMarkdown: [
+            '- **`Idempotency-Key` check**: If a user’s phone retries `POST /payments` after a dropped connection, returning `previous` avoids charging twice.',
+            '- **`res.status(201).location(...)`**: Tells the client a new resource was created and gives its URL.',
+            '- **`res.status(204).end()`**: Cleanly confirms deletion with no response body needed.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-3.3.6',
@@ -120,7 +181,43 @@ export const LESSON_3_3: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Collection contracts use query parameters for filtering, sorting, and bounded pagination—trading offset pagination’s page-jumping simplicity against cursor pagination’s speed and consistency on live data.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.3.6-ex-1',
+            title: 'Cursor pagination with capped limit and allow-listed sorting',
+            language: 'typescript',
+            code: `import { z } from "zod";
+
+const querySchema = z.object({
+  status: z.enum(["pending", "paid"]).optional(),
+  sort: z.enum(["newest", "highest_total"]).default("newest"),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+app.get("/v1/orders", async (req, res) => {
+  const { status, sort, cursor, limit } = querySchema.parse(req.query);
+  const orderBy = sort === "highest_total" ? "total_cents DESC" : "id DESC";
+
+  // Ask for limit + 1 rows to see if a next page exists
+  const rows = await db.listOrders({ status, cursor, orderBy, limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  const data = rows.slice(0, limit);
+
+  res.json({
+    data,
+    pagination: { nextCursor: hasMore ? data[data.length - 1].id : null, hasMore },
+  });
+});`,
+          },
+          lineByLineMarkdown: [
+            '- **`limit.max(50)`**: Caps page size so callers cannot request 1,000,000 rows in one call.',
+            '- **Allow-listed `sort`**: Maps `"newest"` or `"highest_total"` safely to fixed SQL `ORDER BY` clauses.',
+            '- **`limit + 1` fetch**: Fetches 1 extra row to tell whether `hasMore` is `true`, then slices back to `limit`.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-3.3.9',
@@ -143,7 +240,42 @@ export const LESSON_3_3: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Maintain backward compatibility through additive changes whenever possible, and isolate breaking contract changes behind explicit API versions (`/v1` → `/v2`) while deprecating gracefully.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.3.9-ex-1',
+            title: 'Additive backward-compatible DTO vs versioned router migration with Deprecation headers',
+            language: 'typescript',
+            code: `import express from "express";
+
+const app = express();
+
+// 1. Additive change inside v1: keep legacy fields, add optional new fields safely
+function serializeOrderV1(order: { id: string; totalCents: number; currency: string }) {
+  return {
+    id: order.id,
+    totalCents: order.totalCents,
+    currency: order.currency,
+    // Safe additive field: old clients ignore unknown keys cleanly
+    formattedTotal: \`\${(order.totalCents / 100).toFixed(2)} \${order.currency}\`,
+  };
+}
+
+// 2. When a breaking change is unavoidable, mount /v1 with deprecation headers alongside /v2
+app.use("/v1", (_req, res, next) => {
+  res.setHeader("Deprecation", "true");
+  res.setHeader("Sunset", "Wed, 01 Jul 2027 00:00:00 GMT");
+  next();
+}, v1Router);
+
+app.use("/v2", v2Router);`,
+          },
+          lineByLineMarkdown: [
+            '- **Additive fields**: Old clients reading `{ id, totalCents }` continue working untouched when `formattedTotal` is added.',
+            '- **Explicit `Deprecation` + `Sunset` headers**: Tells partner integrations and monitoring tools ahead of time before `/v1` is retired.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

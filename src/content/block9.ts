@@ -10,6 +10,7 @@ import {
   LESSON_9_5_FPT,
   LESSON_9_5_RECIPE,
 } from './block9LessonsB';
+import { RECIPE_9_4 } from './recipesHighPriorityPart2';
 
 export const BLOCK_9_CONTENT: Record<string, SubBlockLessonContent> = {
   '9.1': {
@@ -28,6 +29,7 @@ export const BLOCK_9_CONTENT: Record<string, SubBlockLessonContent> = {
   '9.4': {
     subBlockId: '9.4',
     fpt: LESSON_9_4,
+    recipe: RECIPE_9_4,
   },
   '9.5': {
     subBlockId: '9.5',

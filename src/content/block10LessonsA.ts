@@ -166,7 +166,35 @@ export const LESSON_10_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Cache-aside lazily loads only requested keys under app control, Read/Write-through keep the cache synchronized on reads/writes, and Write-behind trades durability for ultra-fast batched writes.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '10.2.1-ex-1',
+            title: 'Cache-Aside lazy-loading helper in TypeScript + Redis',
+            language: 'typescript',
+            code: `export async function getProductCacheAside(
+  redis: RedisClient,
+  db: DbClient,
+  productId: string
+): Promise<Product | null> {
+  const key = \`product:\${productId}\`;
+  const cached = await redis.get(key);
+  if (cached) return JSON.parse(cached) as Product;
+
+  // Cache miss: fall back to authoritative database
+  const product = await db.findProductById(productId);
+  if (product) {
+    await redis.set(key, JSON.stringify(product), "EX", 300);
+  }
+  return product;
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **Lazy population**: Only products that callers actually ask for consume Redis RAM.',
+            '- **Graceful origin read**: On miss (or empty cache), the application loads cleanly from Postgres and seeds Redis.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-10.2.5',
@@ -186,7 +214,34 @@ export const LESSON_10_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Pair explicit post-write cache deletion (or versioned keys) with a bounded TTL fallback, and only cache data whose staleness window matches business tolerance.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '10.2.5-ex-1',
+            title: 'Jittered TTL helper + post-commit DEL invalidation',
+            language: 'typescript',
+            code: `export function withTtlJitter(baseSeconds: number, maxJitterSeconds = 60): number {
+  return baseSeconds + Math.floor(Math.random() * maxJitterSeconds);
+}
+
+export async function updateProductPrice(
+  redis: RedisClient,
+  db: DbClient,
+  productId: string,
+  newPriceCents: number
+): Promise<void> {
+  // 1. Update source of truth first
+  await db.query("UPDATE products SET price_cents = $1 WHERE id = $2", [newPriceCents, productId]);
+  // 2. Delete (rather than SET) stale cache entry so next read pulls fresh row cleanly
+  await redis.del(\`product:\${productId}\`);
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`withTtlJitter`**: Spreads expiration timestamps across keys so thousands of items do not expire simultaneously.',
+            '- **DB update -> `redis.del`**: Updating Postgres first then deleting the key avoids overwriting fresher state during concurrent writes.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-10.2.8',
@@ -209,7 +264,50 @@ export const LESSON_10_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Prevent cache stampedes with singleflight locks and jittered TTLs, stop cache penetration by caching short-lived null markers, and avoid cold-start DB spikes via cache warming.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '10.2.8-ex-1',
+            title: 'Singleflight coalescing and negative caching to stop stampedes',
+            language: 'typescript',
+            code: `const inFlightLoads = new Map<string, Promise<Product | null>>();
+
+async function loadAndCache(redis: RedisClient, db: DbClient, key: string, id: string) {
+  try {
+    const row = await db.findProductById(id);
+    if (row) {
+      await redis.set(key, JSON.stringify(row), "EX", 300 + Math.floor(Math.random() * 60));
+    } else {
+      await redis.set(key, "__NULL__", "EX", 30); // Remember missing ID briefly
+    }
+    return row;
+  } finally {
+    inFlightLoads.delete(key); // Clean up once finished
+  }
+}
+
+export async function getProductResilient(redis: RedisClient, db: DbClient, id: string) {
+  const key = \`product:\${id}\`;
+  const cached = await redis.get(key);
+  if (cached === "__NULL__") return null;
+  if (cached) return JSON.parse(cached) as Product;
+
+  // Reuse an active DB request if one is already running for this key
+  const existing = inFlightLoads.get(key);
+  if (existing) return existing;
+
+  const loadPromise = loadAndCache(redis, db, key, id);
+  inFlightLoads.set(key, loadPromise);
+  return loadPromise;
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`if (cached === "__NULL__") return null`**: Stops bots querying fake product IDs from hitting Postgres repeatedly.',
+            '- **`inFlightLoads.get(key)`**: Shares one single DB lookup across many simultaneous callers instead of causing a thundering herd.',
+            '- **`finally { inFlightLoads.delete(key); }`**: Guarantees future refreshes aren’t stuck reusing an old promise even if an error occurs.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

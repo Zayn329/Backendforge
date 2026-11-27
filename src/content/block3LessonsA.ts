@@ -323,7 +323,35 @@ export const LESSON_3_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Routing decouples endpoint dispatch from business logic by matching an incoming HTTP method and path pattern (extracting dynamic parameters like `:id`) to the right handler.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.2.1-ex-1',
+            title: 'Matching HTTP methods, static routes, and :id params in Express',
+            language: 'typescript',
+            code: `import express from "express";
+
+const app = express();
+
+// 1. Register exact/static routes BEFORE dynamic :id routes
+app.get("/orders/summary", (_req, res) => {
+  res.json({ totalOrders: 42 });
+});
+
+// 2. Dynamic :id matches /orders/42 and exposes params + query separately
+app.get("/orders/:id", (req, res) => {
+  const orderId = req.params.id;       // "42"
+  const expand = req.query.expand;     // e.g. "items" from ?expand=items
+  res.json({ orderId, expand });
+});`,
+          },
+          lineByLineMarkdown: [
+            '- **Static route first (`app.get("/orders/summary", ...)`)**: Checked before `/orders/:id` so `"summary"` is not treated as an order ID.',
+            '- **`req.params.id`**: Extracts the dynamic `:id` path segment automatically.',
+            '- **`req.query.expand`**: Reads optional `?expand=...` query values without affecting which route matched.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-3.2.3',
@@ -407,7 +435,47 @@ async function runPipeline(ctx: RequestContext, middlewares: Middleware[]) {
       ].join('\n\n'),
       centralIdeaSummary:
         'Authentication middleware establishes caller identity into request context (rejecting with 401), while validation middleware enforces runtime input shapes (rejecting with 400) before route handlers execute.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.2.6-ex-1',
+            title: 'Simple Auth + Validation middleware running before the route handler',
+            language: 'typescript',
+            code: `import type { Request, Response, NextFunction } from "express";
+import { z } from "zod";
+
+const createOrderSchema = z.object({
+  itemId: z.string().min(1),
+  quantity: z.number().int().min(1),
+});
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const auth = req.header("authorization");
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Missing token" });
+    return; // Stop here — do not call next()
+  }
+  res.locals.userId = verifyToken(auth.slice(7)); // Attach identity for handler
+  next();
+}
+
+function validateOrder(req: Request, res: Response, next: NextFunction) {
+  const result = createOrderSchema.safeParse(req.body);
+  if (!result.success) {
+    res.status(400).json({ error: "Invalid order input" });
+    return;
+  }
+  req.body = result.data; // Clean, validated object
+  next();
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **Return without calling `next()`**: Immediately ends the request with `401` (not logged in) or `400` (bad data) before your handler touches the database.',
+            '- **`res.locals.userId`**: Passes the verified user safely along to the handler just for this single request.',
+            '- **`createOrderSchema.safeParse(req.body)`**: Checks field types at runtime so handlers only see valid `itemId` and `quantity`.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-3.2.8',
@@ -431,7 +499,42 @@ async function runPipeline(ctx: RequestContext, middlewares: Middleware[]) {
         'Be careful of the **double-response bug**: if a timeout fires at 5s and sends `504 Gateway Timeout`, and 100ms later the slow database query finally finishes and calls `res.end()`, Node throws `ERR_HTTP_HEADERS_SENT`. Always check `res.headersSent` / `signal.aborted` before writing responses!',
       centralIdeaSummary:
         'Centralized error handling turns downstream failures into safe HTTP statuses, serialization maps domain data cleanly to JSON bytes, and timeouts + abort signals cancel abandoned work and prevent double responses.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '3.2.8-ex-1',
+            title: 'Simple timeout/abort check and centralized Express error handler',
+            language: 'typescript',
+            code: `import type { Request, Response, NextFunction } from "express";
+
+// 1. Cancel slow work if client disconnects early
+app.get("/reports", async (req, res, next) => {
+  const controller = new AbortController();
+  req.on("close", () => controller.abort()); // Browser closed tab -> cancel work!
+
+  try {
+    const data = await fetchReport(controller.signal);
+    if (!res.headersSent) res.json({ data });
+  } catch (err) {
+    next(err); // Hand off to the single error handler below
+  }
+});
+
+// 2. Single error handler at the bottom of the app
+app.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) return next(err); // Never send two responses
+  console.error(err);                    // Log details privately on the server
+  res.status(500).json({ error: "Something went wrong" });
+});`,
+          },
+          lineByLineMarkdown: [
+            '- **`AbortController` + `req.on("close")`**: Connects client disconnect directly to `controller.abort()`, stopping slow DB/API calls when nobody is listening anymore.',
+            '- **`next(err)`**: Routes any thrown error straight to the single 4-argument error middleware at the bottom.',
+            '- **`if (res.headersSent)`**: Prevents crashing if a response already started sending before an error occurred.',
+            '- **`res.status(500).json(...)`**: Hides internal stack traces from users while logging the full error privately for developers.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

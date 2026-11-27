@@ -42,7 +42,32 @@ export const LESSON_10_4: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Replace isolated per-process caches with a shared Redis cache (plus versioned keys or Pub/Sub invalidation + short TTLs if local L1 caches exist) so all backend instances see consistent updates.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '10.4.1-ex-1',
+            title: 'Hybrid L1 local + L2 shared Redis invalidation via Pub/Sub',
+            language: 'typescript',
+            code: `const l1Cache = new Map<string, { value: string; expiresAt: number }>();
+
+export function subscribeInvalidations(subClient: RedisClient) {
+  subClient.subscribe("cache:invalidate");
+  subClient.on("message", (_channel: string, key: string) => {
+    l1Cache.delete(key); // Every pod evicts stale L1 copy immediately
+  });
+}
+
+export async function invalidateAcrossFleet(redis: RedisClient, key: string) {
+  await redis.del(key);                     // 1. Evict shared L2 Redis
+  await redis.publish("cache:invalidate", key); // 2. Fan out L1 eviction to all replicas
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **Shared `redis.del(key)`**: Ensures any pod querying L2 sees the deleted entry immediately.',
+            '- **`redis.publish("cache:invalidate", key)`**: Keeps optional per-process L1 maps synchronized across horizontally scaled pods (paired with short L1 TTLs in case a Pub/Sub message drops).',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-10.4.5',

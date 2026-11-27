@@ -229,7 +229,27 @@ export const LESSON_4_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Tables organize entities into typed columns (attributes) and individual rows (records), enforcing consistent types across every stored item.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '4.2.1-ex-1',
+            title: 'Defining typed table columns accurately in PostgreSQL',
+            language: 'sql',
+            code: `CREATE TABLE customers (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  email TEXT NOT NULL,
+  -- Store currency in exact integer minor units (cents) or NUMERIC, never FLOAT!
+  credit_balance_cents INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);`,
+          },
+          lineByLineMarkdown: [
+            '- **`INTEGER` cents / `NUMERIC`**: Prevents IEEE-754 floating-point rounding drift (`0.1 + 0.2`) on monetary amounts.',
+            '- **`TIMESTAMPTZ`**: Stores timestamps normalized in UTC with timezone awareness rather than ambiguous bare local timestamps.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-4.2.3',
@@ -251,7 +271,24 @@ export const LESSON_4_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'A Primary Key uniquely identifies each row in its own table, while a Foreign Key stores a reference to another table’s Primary Key to link records safely.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '4.2.3-ex-1',
+            title: 'Linking child orders to parent customers via Primary & Foreign Keys',
+            language: 'sql',
+            code: `CREATE TABLE invoices (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);`,
+          },
+          lineByLineMarkdown: [
+            '- **`id UUID PRIMARY KEY`**: Provides an immutable, globally unique row identifier unaffected if the customer changes their email.',
+            '- **`REFERENCES customers(id) ON DELETE RESTRICT`**: Ensures every invoice belongs to an existing customer and prevents deleting a customer who still owns invoices.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-4.2.5',
@@ -280,7 +317,40 @@ export const LESSON_4_2: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Use a UNIQUE foreign key for 1:1, a regular foreign key on the “many” side for 1:N, and a dedicated join table with two foreign keys for M:N relationships.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '4.2.5-ex-1',
+            title: 'SQL DDL for 1:1, 1:N, and M:N junction tables',
+            language: 'sql',
+            code: `-- 1:1 — One customer has at most one billing profile (UNIQUE on FK!)
+CREATE TABLE billing_profiles (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  customer_id BIGINT NOT NULL UNIQUE REFERENCES customers(id) ON DELETE CASCADE,
+  tax_id TEXT
+);
+
+-- M:N — Orders <-> Products modeled through order_items join table
+CREATE TABLE products (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  sku TEXT NOT NULL UNIQUE,
+  unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0)
+);
+
+CREATE TABLE order_items (
+  order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+  PRIMARY KEY (order_id, product_id) -- Composite PK stops duplicate product rows in one order
+);`,
+          },
+          lineByLineMarkdown: [
+            '- **`UNIQUE REFERENCES customers(id)`**: Restricts `billing_profiles` strictly to at most one row per customer (`1:1`).',
+            '- **`PRIMARY KEY (order_id, product_id)`**: Turns `order_items` into a clean `M:N` junction table while storing per-line `quantity` and locked `unit_price_cents`.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-4.2.8',

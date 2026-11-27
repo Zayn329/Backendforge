@@ -41,7 +41,34 @@ export const LESSON_9_4: FptLessonContent = {
       ].join('\n\n'),
       centralIdeaSummary:
         'Writing separately to a database and a message broker creates the Dual-Write Problem where partial failures leave phantom rows or ghost events regardless of write order.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '9.4.1-ex-1',
+            title: 'Why uncoordinated dual writes fail regardless of operation order',
+            language: 'typescript',
+            code: `// BROKEN PATTERN 1: Crash between DB commit & publish -> Phantom row with NO event
+async function placeOrderBrokenAfterCommit(order: OrderInput) {
+  await db.query("INSERT INTO orders (id, total_cents) VALUES ($1, $2)", [order.id, order.totalCents]);
+  // If process dies right here -> order exists in Postgres, warehouse NEVER gets notified!
+  await broker.publish("order.created", { orderId: order.id });
+}
+
+// BROKEN PATTERN 2: Publish inside transaction -> Ghost event on rollback + slow lock hold!
+async function placeOrderBrokenBeforeCommit(order: OrderInput) {
+  await db.transaction(async (tx) => {
+    await tx.query("INSERT INTO orders (id, total_cents) VALUES ($1, $2)", [order.id, order.totalCents]);
+    await broker.publish("order.created", { orderId: order.id }); // Cannot roll back broker if commit fails!
+    await tx.query("UPDATE inventory SET stock = stock - 1 WHERE sku = $1", [order.sku]); // Suppose CHECK fails -> rollback!
+  });
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **Pattern 1**: A crash after `INSERT` commits leaves an orphan order with zero downstream event.',
+            '- **Pattern 2**: A rollback on a later constraint leaves a ghost `order.created` event already delivered to consumers.',
+          ].join('\n'),
+        },
+      ],
     },
     {
       id: 'topic-9.4.3',
@@ -88,6 +115,36 @@ COMMIT;`,
           lineByLineMarkdown:
             '- If `INSERT INTO orders` fails, `outbox_events` rolls back automatically.\n- Once `COMMIT` succeeds, `evt_900` is durable even if Redis/Kafka is offline for 10 minutes—the Outbox Relay simply delivers it once the broker returns.',
         },
+        {
+          snippet: {
+            id: '9.4-outbox-relay-ts',
+            title: 'Outbox Relay worker polling unpublished rows safely',
+            language: 'typescript',
+            code: `export async function drainOutboxBatch(db: PgPool, broker: BrokerClient): Promise<number> {
+  return db.transaction(async (tx) => {
+    const events = await tx.query(
+      \`SELECT id, event_type, payload
+       FROM outbox_events
+       WHERE published_at IS NULL
+       ORDER BY created_at ASC
+       LIMIT 50
+       FOR UPDATE SKIP LOCKED\`
+    );
+
+    for (const evt of events) {
+      await broker.publish(evt.event_type, { eventId: evt.id, data: evt.payload });
+      await tx.query("UPDATE outbox_events SET published_at = NOW() WHERE id = $1", [evt.id]);
+    }
+    return events.length;
+  });
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`WHERE published_at IS NULL`**: Picks up only events that have not been sent yet.',
+            '- **`FOR UPDATE SKIP LOCKED`**: Lets multiple relay workers run side by side without grabbing the same rows.',
+            '- **`UPDATE ... SET published_at = NOW()`**: Marks each row done after publishing (and if the worker crashes right before updating, it simply retries on restart while the Inbox consumer deduplicates).',
+          ].join('\n'),
+        },
       ],
     },
     {
@@ -109,7 +166,41 @@ COMMIT;`,
       ].join('\n\n'),
       centralIdeaSummary:
         'Combine At-Least-Once Outbox delivery with an Idempotent/Inbox consumer for effectively-once processing, embracing short-lived Eventual Consistency across decoupled stages.',
-      codeExamples: [],
+      codeExamples: [
+        {
+          snippet: {
+            id: '9.4.5-ex-1',
+            title: 'Idempotent Inbox consumer achieving effectively-once processing in Postgres',
+            language: 'typescript',
+            code: `export async function handleOrderCreatedEvent(
+  db: PgPool,
+  event: { eventId: string; orderId: string; customerId: string; totalCents: number }
+): Promise<"processed" | "duplicate"> {
+  return db.transaction(async (tx) => {
+    // 1. Record eventId first inside the same transaction as the side effect
+    const inserted = await tx.query(
+      \`INSERT INTO inbox_processed_events (event_id, processed_at)
+       VALUES ($1, NOW())
+       ON CONFLICT (event_id) DO NOTHING
+       RETURNING event_id\`,
+      [event.eventId]
+    );
+    if (inserted.length === 0) return "duplicate"; // Already applied cleanly!
+
+    // 2. Apply downstream business state atomically
+    await tx.query(
+      "UPDATE customer_stats SET lifetime_cents = lifetime_cents + $1 WHERE customer_id = $2",
+      [event.totalCents, event.customerId]
+    );
+    return "processed";
+  });
+}`,
+          },
+          lineByLineMarkdown: [
+            '- **`ON CONFLICT (event_id) DO NOTHING RETURNING event_id`**: Atomically claims the event ID inside the consumer’s database transaction; retried deliveries return 0 rows and exit immediately without double-counting `lifetime_cents`.',
+          ].join('\n'),
+        },
+      ],
     },
   ],
   conceptConnection: {

@@ -53,6 +53,7 @@ export interface SubBlockProgressRecord {
   skippedAt?: string;
   fptSession?: FptSessionState;
   draftNotes?: string;
+  legacyRecipePreserved?: boolean;
 }
 
 export interface ActivityEntry {
