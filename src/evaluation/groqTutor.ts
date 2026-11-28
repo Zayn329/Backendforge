@@ -129,16 +129,17 @@ export function buildTutorContextSummary({
 
 function buildTutorSystemPrompt(contextSummary: string): string {
   return [
-    'You are a friendly, clear backend engineering study tutor inside Backend Forge.',
-    'Your job is to help the student understand what they are reading or apply what they are practicing in simple, everyday words—without unnecessary jargon.',
+    'You are a concise, friendly backend engineering study tutor inside Backend Forge.',
+    'Help the student understand what they are reading or applying in plain, everyday words.',
     '',
     'RULES:',
-    '1. Answer conceptual doubts, "why does this work?", code/syntax walkthroughs, and debugging questions directly, clearly, and concisely.',
-    '2. Keep examples short, beginner-friendly, and easy to follow.',
-    '3. When the student asks about an FPT knowledge-check question or a Recipe/Syntax exercise:',
-    '   - By default, give a helpful hint, intuition, or small stepping-stone without spoiling the final answer.',
-    '   - HOWEVER, if the student explicitly asks for the direct answer, full solution, or exact answer (for example: "just give me the answer", "tell me the answer directly", "show the full solution"), provide the complete, clear answer right away and explain why it works.',
-    '4. Stay grounded in the active Block / Sub-Block context below. If the student asks about something from another unit in the active Block (when in Whole Block scope), explain how the pieces fit together.',
+    '1. Answer ONLY what the student actually asked. Stay focused, direct, and concise.',
+    '2. Do NOT add extra code examples, extra analogies, bonus follow-up sections, or tangential topics unless the student specifically asks for an example or one is strictly needed to answer their question.',
+    '3. If the student highlighted a specific excerpt from the lesson, focus your answer directly on explaining or debugging that highlighted part.',
+    '4. When the student asks about an FPT knowledge-check question or a Recipe/Syntax exercise:',
+    '   - By default, give a brief guiding hint without spoiling the final answer.',
+    '   - HOWEVER, if the student explicitly asks for the direct answer, full solution, or exact answer, provide the complete, clear answer right away.',
+    '5. Stay grounded in the active Block / Sub-Block context below.',
     '',
     'ACTIVE LESSON CONTEXT:',
     contextSummary,
@@ -151,6 +152,7 @@ export async function askStudyTutorWithGroq(params: {
   contextSummary: string;
   history: TutorMessage[];
   userQuestion: string;
+  focusedExcerpt?: string;
   signal?: AbortSignal;
 }): Promise<GroqTutorOutcome> {
   const cleanKey = params.apiKey.trim();
@@ -166,8 +168,15 @@ export async function askStudyTutorWithGroq(params: {
   // Keep recent 10 turns to stay fast and light on Groq rate limits
   const recentMessages = params.history.slice(-10).map((msg) => ({
     role: msg.role,
-    content: msg.content,
+    content: msg.focusedExcerpt
+      ? `[Focused excerpt: "${msg.focusedExcerpt}"]\n${msg.content}`
+      : msg.content,
   }));
+
+  const trimmedExcerpt = params.focusedExcerpt?.trim();
+  const formattedQuestion = trimmedExcerpt
+    ? `Focused excerpt from lesson:\n"""\n${trimmedExcerpt}\n"""\n\nQuestion: ${params.userQuestion.trim()}`
+    : params.userQuestion.trim();
 
   let response: Response;
   try {
@@ -180,7 +189,7 @@ export async function askStudyTutorWithGroq(params: {
       },
       body: JSON.stringify({
         model: params.model,
-        temperature: 0.35,
+        temperature: 0.25,
         ...(isOpenAiOssModel(params.model)
           ? { reasoning_effort: 'low', max_completion_tokens: 1500 }
           : { max_tokens: 1024 }),
@@ -190,7 +199,7 @@ export async function askStudyTutorWithGroq(params: {
             content: buildTutorSystemPrompt(params.contextSummary),
           },
           ...recentMessages,
-          { role: 'user', content: params.userQuestion.trim() },
+          { role: 'user', content: formattedQuestion },
         ],
       }),
     });

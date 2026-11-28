@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   KeyRound,
@@ -26,10 +26,27 @@ interface StudyTutorDrawerProps {
   subBlock: CurriculumSubBlock;
   activeMode: LearningMethodology;
   lessonContent?: SubBlockLessonContent | null;
+  lessonContainerRef: React.RefObject<HTMLDivElement | null>;
+}
+
+interface SelectionPopoverState {
+  text: string;
+  top: number;
+  left: number;
 }
 
 function makeTutorMsgId(role: 'user' | 'assistant'): string {
   return `tutor-${role}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function isEditableElement(node: Node | null): boolean {
+  if (!node) return false;
+  const el =
+    node.nodeType === Node.ELEMENT_NODE
+      ? (node as Element)
+      : node.parentElement;
+  if (!el) return false;
+  return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
 export function StudyTutorDrawer({
@@ -37,6 +54,7 @@ export function StudyTutorDrawer({
   subBlock,
   activeMode,
   lessonContent,
+  lessonContainerRef,
 }: StudyTutorDrawerProps) {
   const {
     state,
@@ -48,6 +66,9 @@ export function StudyTutorDrawer({
   const [isOpen, setIsOpen] = useState(false);
   const [scope, setScope] = useState<TutorScope>('subblock');
   const [draft, setDraft] = useState('');
+  const [focusedExcerpt, setFocusedExcerpt] = useState<string | null>(null);
+  const [selectionPopover, setSelectionPopover] =
+    useState<SelectionPopoverState | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorNeedsSettings, setErrorNeedsSettings] = useState(false);
@@ -82,7 +103,7 @@ export function StudyTutorDrawer({
     const secondPrompt =
       scope === 'block'
         ? `How does ${subBlock.id} fit into Block ${block.order}?`
-        : 'Walk me through a simple code example here';
+        : 'What problem is this concept solving?';
 
     return [
       `Explain ${subBlock.id} in simple words`,
@@ -91,11 +112,75 @@ export function StudyTutorDrawer({
     ];
   }, [activeMode, block.order, scope, subBlock.id]);
 
-  // Cancel any pending request and reset transient errors if sub-block changes
+  const readValidLessonSelection = useCallback((): SelectionPopoverState | null => {
+    if (isOpen || typeof window === 'undefined') return null;
+    const container = lessonContainerRef.current;
+    if (!container) return null;
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+
+    const rawText = sel.toString().trim();
+    if (rawText.length < 3) return null;
+
+    const range = sel.getRangeAt(0);
+    if (!container.contains(range.commonAncestorContainer)) return null;
+    if (isEditableElement(range.commonAncestorContainer)) return null;
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+
+    const buttonWidth = 172;
+    const preferredTop =
+      rect.top > 56 ? rect.top - 44 : Math.min(window.innerHeight - 60, rect.bottom + 8);
+    const clampedLeft = Math.min(
+      Math.max(12, rect.left + rect.width / 2 - buttonWidth / 2),
+      window.innerWidth - buttonWidth - 12
+    );
+
+    return {
+      text: rawText.slice(0, 1200),
+      top: Math.max(12, preferredTop),
+      left: clampedLeft,
+    };
+  }, [isOpen, lessonContainerRef]);
+
+  // Listen for text highlights inside the lesson container
+  useEffect(() => {
+    let timerId: number | null = null;
+
+    const syncSelection = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        setSelectionPopover(readValidLessonSelection());
+      }, 20);
+    };
+
+    const handleScroll = () => {
+      setSelectionPopover((prev) => (prev ? readValidLessonSelection() : null));
+    };
+
+    document.addEventListener('mouseup', syncSelection);
+    document.addEventListener('keyup', syncSelection);
+    document.addEventListener('touchend', syncSelection);
+    window.addEventListener('scroll', handleScroll, true);
+
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener('mouseup', syncSelection);
+      document.removeEventListener('keyup', syncSelection);
+      document.removeEventListener('touchend', syncSelection);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [readValidLessonSelection]);
+
+  // Cancel any pending request and reset transient state if sub-block changes
   useEffect(() => {
     setErrorMsg(null);
     setErrorNeedsSettings(false);
     setIsSending(false);
+    setFocusedExcerpt(null);
+    setSelectionPopover(null);
     return () => {
       abortRef.current?.abort();
     };
@@ -130,9 +215,25 @@ export function StudyTutorDrawer({
     return undefined;
   }, [isOpen, hasApiKey]);
 
-  const sendQuestion = async (rawQuestion: string) => {
+  const openTutorWithOptionalSelection = () => {
+    const activeSel = selectionPopover ?? readValidLessonSelection();
+    if (activeSel) {
+      setFocusedExcerpt(activeSel.text);
+      window.getSelection()?.removeAllRanges();
+    }
+    setSelectionPopover(null);
+    setIsOpen(true);
+  };
+
+  const sendQuestion = async (
+    rawQuestion: string,
+    overrideExcerpt?: string | null
+  ) => {
     const question = rawQuestion.trim();
     if (!question || isSending) return;
+
+    const activeExcerpt =
+      overrideExcerpt !== undefined ? overrideExcerpt : focusedExcerpt;
 
     setErrorMsg(null);
     setErrorNeedsSettings(false);
@@ -149,6 +250,7 @@ export function StudyTutorDrawer({
       contextSummary,
       history: messages,
       userQuestion: question,
+      focusedExcerpt: activeExcerpt ?? undefined,
       signal: controller.signal,
     });
 
@@ -159,7 +261,6 @@ export function StudyTutorDrawer({
 
     if (!outcome.ok) {
       setIsSending(false);
-      // Restore question draft so the user never loses their prompt on retry
       setDraft(question);
       if (outcome.code !== 'aborted') {
         setErrorMsg(outcome.error);
@@ -176,6 +277,7 @@ export function StudyTutorDrawer({
       role: 'user',
       content: question,
       scope,
+      ...(activeExcerpt ? { focusedExcerpt: activeExcerpt } : {}),
       createdAt: nowIso,
     };
     const assistantMsg: TutorMessage = {
@@ -187,6 +289,7 @@ export function StudyTutorDrawer({
     };
 
     appendTutorMessages(subBlock.id, [userMsg, assistantMsg]);
+    setFocusedExcerpt(null);
     setIsSending(false);
   };
 
@@ -206,25 +309,38 @@ export function StudyTutorDrawer({
     abortRef.current?.abort();
     setIsSending(false);
     setErrorMsg(null);
+    setFocusedExcerpt(null);
     clearTutorChat(subBlock.id);
   };
 
   return (
     <>
-      {/* Floating Corner Trigger Button */}
+      {/* Floating Highlight-to-Ask Action near Selected Lesson Text */}
+      {selectionPopover && !isOpen ? (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={openTutorWithOptionalSelection}
+          style={{
+            top: `${selectionPopover.top}px`,
+            left: `${selectionPopover.left}px`,
+          }}
+          className="fixed z-30 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs font-medium shadow-lg border border-slate-700/60 dark:border-blue-400/40 whitespace-nowrap cursor-pointer"
+        >
+          <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Ask about selection</span>
+        </button>
+      ) : null}
+
+      {/* Compact Floating Circle Trigger Button */}
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
+        onClick={openTutorWithOptionalSelection}
+        title={`Ask Study Tutor (${subBlock.id})`}
         aria-label={`Open Study Tutor for ${subBlock.id} ${subBlock.title}`}
-        className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-30 inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-medium shadow-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0B0E14]"
+        className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-30 inline-flex items-center justify-center w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0B0E14]"
       >
-        <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span>Ask Tutor</span>
-        {messages.length > 0 ? (
-          <span className="tabular-nums text-[11px] opacity-85">
-            ({messages.length})
-          </span>
-        ) : null}
+        <MessageSquare className="w-5 h-5" aria-hidden="true" />
       </button>
 
       {/* Slide-over Backdrop & Drawer */}
@@ -370,8 +486,8 @@ export function StudyTutorDrawer({
                   </p>
                   <p>
                     {scope === 'subblock'
-                      ? `I'm focused on ${subBlock.id} (${subBlock.title}). Ask about concepts, syntax lines, or errors. For quizzes and exercises I'll start with hints—unless you ask me for the direct answer.`
-                      : `I have the full overview of Block ${block.order} (${block.title}) plus ${subBlock.id}. Ask how topics connect across units or request direct help anytime.`}
+                      ? `Focused on ${subBlock.id} (${subBlock.title}). Highlight any line in the lesson to ask about that exact part, or type below.`
+                      : `Using the overview of Block ${block.order} (${block.title}) plus ${subBlock.id}. Highlight any text or ask how topics connect.`}
                   </p>
                 </div>
 
@@ -398,7 +514,12 @@ export function StudyTutorDrawer({
               <div className="space-y-4">
                 {messages.map((msg) =>
                   msg.role === 'user' ? (
-                    <div key={msg.id} className="flex justify-end">
+                    <div key={msg.id} className="flex flex-col items-end gap-1">
+                      {msg.focusedExcerpt ? (
+                        <div className="max-w-[85%] text-[11px] text-slate-500 dark:text-slate-400 truncate px-1">
+                          Focused: “{msg.focusedExcerpt}”
+                        </div>
+                      ) : null}
                       <div className="max-w-[85%] rounded-xl px-3.5 py-2.5 bg-blue-600 text-white text-sm leading-relaxed whitespace-pre-wrap">
                         {msg.content}
                       </div>
@@ -461,11 +582,47 @@ export function StudyTutorDrawer({
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Composer */}
+          {/* Focused Highlighted Excerpt + Input Composer */}
           <form
             onSubmit={handleSubmit}
-            className="p-4 border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E131B] shrink-0"
+            className="p-4 border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E131B] space-y-3 shrink-0"
           >
+            {focusedExcerpt && hasApiKey ? (
+              <div className="p-2.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                      Focused selection
+                    </div>
+                    <p className="text-xs font-mono text-slate-700 dark:text-slate-300 line-clamp-2">
+                      {focusedExcerpt}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFocusedExcerpt(null)}
+                    aria-label="Clear highlighted selection"
+                    className="p-1 rounded text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() =>
+                    void sendQuestion(
+                      'Explain this highlighted part in simple words.',
+                      focusedExcerpt
+                    )
+                  }
+                  className="text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Explain this highlighted part
+                </button>
+              </div>
+            ) : null}
+
             <div className="flex items-end gap-2">
               <textarea
                 ref={textareaRef}
@@ -475,9 +632,11 @@ export function StudyTutorDrawer({
                 disabled={!hasApiKey || isSending}
                 rows={2}
                 placeholder={
-                  hasApiKey
-                    ? 'Ask a question (Enter to send)...'
-                    : 'Configure Groq API key in Settings first'
+                  !hasApiKey
+                    ? 'Configure Groq API key in Settings first'
+                    : focusedExcerpt
+                    ? 'Ask about the highlighted part (Enter to send)...'
+                    : 'Ask a concise question (Enter to send)...'
                 }
                 aria-label="Ask the Study Tutor a question"
                 className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0E14] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none disabled:opacity-50"

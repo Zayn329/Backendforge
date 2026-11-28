@@ -133,6 +133,7 @@ export const tutorMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string(),
   scope: tutorScopeSchema,
+  focusedExcerpt: z.string().optional(),
   createdAt: z.string().min(1),
 });
 

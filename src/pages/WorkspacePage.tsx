@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -40,6 +40,7 @@ export function WorkspacePage() {
   } = useAppState();
 
   const [confirmSkipUnit, setConfirmSkipUnit] = useState(false);
+  const lessonContainerRef = useRef<HTMLDivElement | null>(null);
 
   const selection = useMemo(
     () =>
@@ -112,8 +113,9 @@ export function WorkspacePage() {
 
   return (
     <div className="space-y-6">
-      {/* Sub-Block Header + Mode Switcher + Skip Topic */}
-      <Panel className="p-5 space-y-4">
+      <div ref={lessonContainerRef} className="space-y-6">
+        {/* Sub-Block Header + Mode Switcher + Skip Topic */}
+        <Panel className="p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -335,12 +337,14 @@ export function WorkspacePage() {
           </Panel>
         </div>
       )}
+      </div>
 
       <StudyTutorDrawer
         block={block}
         subBlock={subBlock}
         activeMode={activeMode}
         lessonContent={lessonContent}
+        lessonContainerRef={lessonContainerRef}
       />
     </div>
   );

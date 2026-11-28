@@ -89,6 +89,7 @@ export interface TutorMessage {
   role: 'user' | 'assistant';
   content: string;
   scope: TutorScope;
+  focusedExcerpt?: string;
   createdAt: string;
 }
 
