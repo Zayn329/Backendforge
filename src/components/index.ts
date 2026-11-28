@@ -8,4 +8,5 @@ export * from './MethodologySwitcher';
 export * from './Panel';
 export * from './RecipeModeView';
 export * from './StudyTimerWidget';
+export * from './StudyTutorDrawer';
 export * from './SyntaxModeView';

@@ -82,6 +82,16 @@ export interface StudyTimerState {
   lastRecordedDate: string | null;
 }
 
+export type TutorScope = 'subblock' | 'block';
+
+export interface TutorMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  scope: TutorScope;
+  createdAt: string;
+}
+
 export interface LearnerProgressState {
   currentSubBlockId: string | null;
   currentMethodology: LearningMethodology;
@@ -90,6 +100,7 @@ export interface LearnerProgressState {
   activityLog: ActivityEntry[];
   dailyActivity: Record<string, DailyStudyRecord>;
   studyTimer: StudyTimerState;
+  tutorChats: Record<string, TutorMessage[]>;
 }
 
 export interface ProgressSummaryMetrics {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const CURRENT_SCHEMA_VERSION = 4 as const;
+export const CURRENT_SCHEMA_VERSION = 5 as const;
 
 export const learningMethodologySchema = z.enum(['fpt', 'recipe', 'syntax']);
 
@@ -126,6 +126,16 @@ export const studyTimerStateSchema = z.object({
   lastRecordedDate: z.string().nullable(),
 });
 
+export const tutorScopeSchema = z.enum(['subblock', 'block']);
+
+export const tutorMessageSchema = z.object({
+  id: z.string().min(1),
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  scope: tutorScopeSchema,
+  createdAt: z.string().min(1),
+});
+
 export const learnerProgressStateSchema = z.object({
   currentSubBlockId: z.string().nullable(),
   currentMethodology: learningMethodologySchema,
@@ -134,6 +144,7 @@ export const learnerProgressStateSchema = z.object({
   activityLog: z.array(activityEntrySchema),
   dailyActivity: z.record(z.string(), dailyStudyRecordSchema),
   studyTimer: studyTimerStateSchema,
+  tutorChats: z.record(z.string(), z.array(tutorMessageSchema)).default({}),
 });
 
 export const appSettingsSchema = z.object({
@@ -188,6 +199,7 @@ export function createDefaultProgressState(): PersistedAppState['progress'] {
       startedAtMs: null,
       lastRecordedDate: null,
     },
+    tutorChats: {},
   };
 }
 

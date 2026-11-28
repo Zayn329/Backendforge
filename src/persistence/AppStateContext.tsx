@@ -26,6 +26,7 @@ import {
   StructuredEvaluationResponse,
   SubBlockProgressRecord,
   ThemeMode,
+  TutorMessage,
 } from '../types';
 import { toLocalDateKey } from '../utilities';
 import {
@@ -107,6 +108,9 @@ interface AppStateContextValue {
     preferences: ExportedBackupPayload['preferences'];
   }) => void;
   resetProgressOnly: () => void;
+  // Study tutor chat history (per sub-block)
+  appendTutorMessages: (subBlockId: string, messages: TutorMessage[]) => void;
+  clearTutorChat: (subBlockId: string) => void;
 }
 
 const VALID_SECTIONS: readonly AppSection[] = [
@@ -1190,6 +1194,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => resetProgressInState(prev));
   }, []);
 
+  const appendTutorMessages = useCallback(
+    (subBlockId: string, messages: TutorMessage[]) => {
+      if (messages.length === 0) return;
+      setState((prev) => {
+        const current = prev.progress.tutorChats[subBlockId] ?? [];
+        const updated = [...current, ...messages].slice(-30);
+        return {
+          ...prev,
+          progress: {
+            ...prev.progress,
+            tutorChats: {
+              ...prev.progress.tutorChats,
+              [subBlockId]: updated,
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const clearTutorChat = useCallback((subBlockId: string) => {
+    setState((prev) => {
+      if (!prev.progress.tutorChats[subBlockId]) return prev;
+      const nextChats = { ...prev.progress.tutorChats };
+      delete nextChats[subBlockId];
+      return {
+        ...prev,
+        progress: {
+          ...prev.progress,
+          tutorChats: nextChats,
+        },
+      };
+    });
+  }, []);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       state,
@@ -1223,6 +1263,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       validateImportJson,
       applyImportedData,
       resetProgressOnly,
+      appendTutorMessages,
+      clearTutorChat,
     }),
     [
       state,
@@ -1256,6 +1298,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       validateImportJson,
       applyImportedData,
       resetProgressOnly,
+      appendTutorMessages,
+      clearTutorChat,
     ]
   );
 

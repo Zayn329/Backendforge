@@ -14,6 +14,7 @@ import {
   PanelHeader,
   RecipeModeView,
   StudyTimerWidget,
+  StudyTutorDrawer,
   SyntaxModeView,
 } from '../components';
 import { getSubBlockLessonContent } from '../content';
@@ -334,6 +335,13 @@ export function WorkspacePage() {
           </Panel>
         </div>
       )}
+
+      <StudyTutorDrawer
+        block={block}
+        subBlock={subBlock}
+        activeMode={activeMode}
+        lessonContent={lessonContent}
+      />
     </div>
   );
 }

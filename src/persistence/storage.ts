@@ -121,15 +121,18 @@ export function loadAppState(): PersistedAppState {
         const migrated = migrateV1ToV2(parsedJson as Record<string, unknown>);
         return migrated ?? fallback;
       }
-      if (version === 2 || version === 3) {
-        const migratedV4 = persistedAppStateSchema.safeParse({
+      if (version === 2 || version === 3 || version === 4) {
+        const migrated = persistedAppStateSchema.safeParse({
           ...(parsedJson as Record<string, unknown>),
           schemaVersion: CURRENT_SCHEMA_VERSION,
         });
-        if (migratedV4.success) {
+        if (migrated.success) {
           return {
-            ...migratedV4.data,
-            progress: applyLegacyRecipePreservation(migratedV4.data.progress),
+            ...migrated.data,
+            progress:
+              version === 2 || version === 3
+                ? applyLegacyRecipePreservation(migrated.data.progress)
+                : migrated.data.progress,
           };
         }
       }
@@ -219,15 +222,20 @@ export function importAppStateJson(rawText: string): ImportResult {
   }
 
   const version = (parsed as { schemaVersion?: unknown }).schemaVersion;
-  if (version !== CURRENT_SCHEMA_VERSION && version !== 2 && version !== 3) {
+  if (
+    version !== CURRENT_SCHEMA_VERSION &&
+    version !== 2 &&
+    version !== 3 &&
+    version !== 4
+  ) {
     return {
       success: false,
-      error: `Incompatible backup schema version (${String(version ?? 'unknown')}). Expected version ${CURRENT_SCHEMA_VERSION} (or 2 / 3).`,
+      error: `Incompatible backup schema version (${String(version ?? 'unknown')}). Expected version ${CURRENT_SCHEMA_VERSION} (or 2 / 3 / 4).`,
     };
   }
 
   const normalizedPayload =
-    version === 2 || version === 3
+    version === 2 || version === 3 || version === 4
       ? {
           ...(parsed as Record<string, unknown>),
           schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -272,6 +280,15 @@ export function importAppStateJson(rawText: string): ImportResult {
       return {
         success: false,
         error: `Backup evaluation history references unknown sub-block "${ev.subBlockId}".`,
+      };
+    }
+  }
+
+  for (const subBlockId of Object.keys(progress.tutorChats)) {
+    if (!isValidSubBlockId(subBlockId)) {
+      return {
+        success: false,
+        error: `Backup tutor chat history references unknown sub-block "${subBlockId}".`,
       };
     }
   }
